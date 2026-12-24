@@ -24,7 +24,7 @@ using System.Reflection;
 static class AppInfo
 {
     public const string Name = "TrayPal";
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
     public const string Website = "https://mrobaidi.com";
     public const string Repo = "https://github.com/ahmedco88/traypal";
 }
@@ -81,6 +81,12 @@ class MeterForm : Form
     static int InfoH { get { return Dpi.S(18); } }
     string infoText;                      // null = rebuild on the next tick
     DateTime infoAt;
+
+    // Optional usage history (off by default).
+    readonly UsageLog usage = new UsageLog();
+    bool logOn;
+    int idleW = 60, busyW = 150, centsKwh = 28;   // the owner's estimates; 28 c is near the 2026-27 Powercor default offer
+    DateTime usageT = DateTime.UtcNow;
 
     // Adapter cache: the chosen adapter is reused until a network event, a menu pick or a failed read says otherwise.
     NetworkInterface cachedNi;
@@ -160,7 +166,7 @@ class MeterForm : Form
         MouseDown += OnDrag;
 
         timer.Interval = 1000;
-        timer.Tick += delegate { Sample(); FocusTick(); if (focusWin != null && !focusWin.IsDisposed) focusWin.UpdateView(); Invalidate(); };
+        timer.Tick += delegate { Sample(); RecordUsage(); FocusTick(); if (focusWin != null && !focusWin.IsDisposed) focusWin.UpdateView(); Invalidate(); };
         timer.Start();
         Sample();
     }
@@ -256,7 +262,7 @@ class MeterForm : Form
 
     void SampleSys()
     {
-        if (!showSys) return;
+        if (!showSys && !logOn) return;
         var cc = cpuCounter;
         if (cc != null)
         {
@@ -276,8 +282,18 @@ class MeterForm : Form
         if (GlobalMemoryStatusEx(ref m) && m.ullTotalPhys > 0)
             ram = 100.0 * (m.ullTotalPhys - m.ullAvailPhys) / m.ullTotalPhys;
 
+        if (!showSys) return;                       // recording only: nothing to graph
         cpuHist.Add(cpu); ramHist.Add(ram);
         if (cpuHist.Count > HistoryLen) { cpuHist.RemoveAt(0); ramHist.RemoveAt(0); }
+    }
+
+    void RecordUsage()
+    {
+        var now = DateTime.UtcNow;
+        double dt = (now - usageT).TotalSeconds;
+        usageT = now;
+        if (!logOn) return;
+        usage.Add(DateTimeOffset.Now, dt, cpuCounter != null ? cpu : -1, ram, down * dt, up * dt);
     }
 
     static string FmtSize(long bytes)
@@ -319,8 +335,8 @@ class MeterForm : Form
         SampleSys();
         NetworkInterface ni;
         var s = ReadStats(out ni);
-        if (ni == null || s == null) { currentName = "No adapter"; lastRx = -1; Push(0, 0); return; }
-        if (ni.Name != currentName) { currentName = ni.Name; lastRx = -1; }
+        if (ni == null || s == null) { currentName = "No adapter"; lastRx = -1; down = up = 0; Push(0, 0); return; }
+        if (ni.Name != currentName) { currentName = ni.Name; lastRx = -1; down = up = 0; }
 
         long rx = s.BytesReceived, tx = s.BytesSent;
         var now = DateTime.UtcNow;
@@ -622,6 +638,10 @@ class MeterForm : Form
         menu.Items.Add(focusItem);
         menu.Opening += delegate { focusItem.Text = FocusRunning ? "Stop focus timer" : "Start focus timer"; };
 
+        var reportItem = new ToolStripMenuItem("Usage report...");
+        reportItem.Click += delegate { OpenUsageReport(); };
+        menu.Items.Add(reportItem);
+
         menu.Items.Add(new ToolStripSeparator());
         var exit = new ToolStripMenuItem("Exit");
         exit.Click += delegate { SaveSettings(); tray.Visible = false; Application.Exit(); };
@@ -707,6 +727,36 @@ class MeterForm : Form
         set { adapterId = value ?? ""; lastRx = -1; repick = true; SaveSettings(); }
     }
 
+    public bool RecordUsageOn
+    {
+        get { return logOn; }
+        set
+        {
+            if (!value) usage.Flush();
+            else { usageT = DateTime.UtcNow; usage.ReadGpu(); if (cpuState == 2) cpuState = 0; }
+            logOn = value;
+            SaveSettings();
+        }
+    }
+    public int IdleWatts { get { return idleW; } set { idleW = value; SaveSettings(); } }
+    public int BusyWatts { get { return busyW; } set { busyW = value; SaveSettings(); } }
+    public int CentsPerKwh { get { return centsKwh; } set { centsKwh = value; SaveSettings(); } }
+
+    // Writes report.html next to the CSV files and opens it in the default browser.
+    public void OpenUsageReport()
+    {
+        try
+        {
+            usage.Flush();
+            System.IO.Directory.CreateDirectory(UsageLog.Folder);
+            var path = System.IO.Path.Combine(UsageLog.Folder, "report.html");
+            var html = UsageLog.Report(UsageLog.Load(UsageLog.Folder), idleW, busyW, centsKwh);
+            System.IO.File.WriteAllText(path, html, System.Text.Encoding.UTF8);
+            System.Diagnostics.Process.Start(path);
+        }
+        catch (Exception ex) { MessageBox.Show("Could not open the usage report: " + ex.Message, AppInfo.Name); }
+    }
+
     public bool StartWithWindows
     {
         get { return IsStartup(); }
@@ -751,6 +801,10 @@ class MeterForm : Form
                 showSys = (int)k.GetValue("Sys", 0) == 1;
                 showInfo = (int)k.GetValue("Info", 0) == 1;
                 onTop = (int)k.GetValue("OnTop", 1) == 1;
+                logOn = (int)k.GetValue("Log", 0) == 1;
+                idleW = Math.Min(1000, Math.Max(1, (int)k.GetValue("IdleW", 60)));
+                busyW = Math.Min(2000, Math.Max(1, (int)k.GetValue("BusyW", 150)));
+                centsKwh = Math.Min(200, Math.Max(0, (int)k.GetValue("CentsKwh", 28)));
                 themeMode = Math.Min(2, Math.Max(0, (int)k.GetValue("Theme", 0)));
                 focus.FocusMinutes = Math.Min(180, Math.Max(1, (int)k.GetValue("FocusMin", 25)));
                 focus.BreakMinutes = Math.Min(60, Math.Max(1, (int)k.GetValue("BreakMin", 5)));
@@ -780,6 +834,10 @@ class MeterForm : Form
                 k.SetValue("Sys", showSys ? 1 : 0);
                 k.SetValue("Info", showInfo ? 1 : 0);
                 k.SetValue("OnTop", onTop ? 1 : 0);
+                k.SetValue("Log", logOn ? 1 : 0);
+                k.SetValue("IdleW", idleW);
+                k.SetValue("BusyW", busyW);
+                k.SetValue("CentsKwh", centsKwh);
                 k.SetValue("Theme", themeMode);
                 k.SetValue("FocusMin", focus.FocusMinutes);
                 k.SetValue("BreakMin", focus.BreakMinutes);
@@ -796,6 +854,7 @@ class MeterForm : Form
         NetworkChange.NetworkAddressChanged -= OnNetChanged;
         NetworkChange.NetworkAvailabilityChanged -= OnNetAvailChanged;
         CloseFocusWindow();
+        usage.Flush();
         if (popup != null && !popup.IsDisposed) popup.Close();   // runs its final brightness write and releases the monitors
         SaveSettings(); tray.Visible = false; base.OnFormClosing(e);
     }

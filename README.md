@@ -20,6 +20,7 @@
 - **Disk and battery:** optional one-line readout of free space, plus battery percent on laptops
 - **Quick panel:** click the tray icon for brightness, contrast and the monitor's own speaker volume (external monitors, via DDC/CI), plus your PC's sound with mute, a "screens off" button, and a soft ding so you hear the new volume
 - **Focus timer:** 25-minute focus and 5-minute break blocks, with a small window to add time, pause, mute the ring or stop
+- **Usage log (optional, off by default):** records CPU, RAM, network and NVIDIA GPU power once a minute, with a daily report that estimates electricity use and lists the times the PC was off or asleep
 - **Windows dark/light mode:** one click from the quick panel or the right-click menu
 - **Settings window:** dark, light or match-Windows theme, opacity, size, click-through, start with Windows and timer lengths
 - Sharp on high-DPI screens (125%, 150% and up)
@@ -46,6 +47,7 @@ Download **TrayPal-Setup.exe** from [Releases](../../releases). It installs for 
 - Light on resources: about 2 to 3 ms of CPU per second and roughly 40 MB of memory with the CPU + RAM graph on.
 - No telemetry and no network access of its own. It reads Windows' own counters and talks to your monitor over DDC/CI.
 - Network figures are for this PC only, not your whole home network.
+- Electricity figures in the usage report are estimates from your wattage settings, not measurements. Logs stay in `%LOCALAPPDATA%\TrayPal\usage` as CSV files.
 - Brightness, contrast and monitor volume need a monitor that supports DDC/CI; a slider only shows if your monitor reports it. Laptop built-in screens are not supported.
 
 ## Build

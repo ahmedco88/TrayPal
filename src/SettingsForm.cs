@@ -12,8 +12,8 @@ sealed class SettingsForm : Form
 {
     readonly MeterForm owner;
     readonly ListBox side = new ListBox();
-    readonly Panel[] pages = new Panel[5];
-    readonly string[] pageNames = { "General", "Meter", "Displays", "Focus timer", "About" };
+    readonly Panel[] pages = new Panel[6];
+    readonly string[] pageNames = { "General", "Meter", "Displays", "Focus timer", "Usage log", "About" };
     readonly Font fTitle = UiFont.Semibold(16f);
     readonly Font fSide = UiFont.Make(10f);
     static readonly Size[] sizes = { new Size(200, 90), new Size(240, 110), new Size(320, 150) };
@@ -96,6 +96,7 @@ sealed class SettingsForm : Form
         BuildMeter();
         BuildDisplays();
         BuildFocus();
+        BuildUsage();
         BuildAbout();
         loading = false;
 
@@ -239,9 +240,34 @@ sealed class SettingsForm : Form
         Row("Break length (minutes)", breakMin);
     }
 
+    void BuildUsage()
+    {
+        var p = NewPage(4, "Usage log");
+        AddToggle("Record usage", owner.RecordUsageOn, v => owner.RecordUsageOn = v);
+        AddNumber("PC watts when idle", 1, 1000, owner.IdleWatts, v => owner.IdleWatts = v);
+        AddNumber("PC watts at full CPU", 1, 2000, owner.BusyWatts, v => owner.BusyWatts = v);
+        AddNumber("Electricity price (cents per kWh)", 0, 200, owner.CentsPerKwh, v => owner.CentsPerKwh = v);
+        var open = new Button { Text = "Open report", Size = new Size(Dpi.S(130), Dpi.S(28)), FlatStyle = FlatStyle.Flat };
+        open.Click += delegate { owner.OpenUsageReport(); };
+        Row("Daily totals and gaps", open);
+        p.Controls.Add(new Label
+        {
+            Text = "Saves CPU, RAM, network and NVIDIA GPU power once a minute, on this PC only. Power and cost are estimates: measure your PC with a plug-in energy meter and enter the watts above.",
+            Location = new Point(Dpi.S(24), rowY + Dpi.S(8)), Size = new Size(Dpi.S(432), Dpi.S(62)), Tag = "dim"
+        });
+    }
+
+    void AddNumber(string text, int min, int max, int value, Action<int> set)
+    {
+        var n = new NumericUpDown { Minimum = min, Maximum = max, Width = Dpi.S(70) };
+        n.Value = Math.Max(min, Math.Min(max, value));
+        n.ValueChanged += delegate { if (!loading) set((int)n.Value); };
+        Row(text, n);
+    }
+
     void BuildAbout()
     {
-        var p = NewPage(4, "About");
+        var p = NewPage(5, "About");
         var pic = new PictureBox { Location = new Point(Dpi.S(24), Dpi.S(64)), Size = new Size(Dpi.S(48), Dpi.S(48)), SizeMode = PictureBoxSizeMode.Zoom };
         if (owner.Icon != null) pic.Image = new Icon(owner.Icon, Dpi.S(48), Dpi.S(48)).ToBitmap();
         p.Controls.Add(pic);
